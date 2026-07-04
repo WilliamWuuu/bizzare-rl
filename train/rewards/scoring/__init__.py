@@ -29,6 +29,12 @@ def default_compute_score(
         "AIME24",
         "AIME25",
         "AMC23",
+        "MATH-500",
+        "Minerva",
+        "Olympiad-Bench",
+        "BRUMO25",
+        "CMIMC25",
+        "HMMT25",
     ]:
         return math_verify.compute_score(solution_str, ground_truth)
     elif data_source == "math_dapo" or data_source.startswith("aime"):
