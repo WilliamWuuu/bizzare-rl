@@ -61,9 +61,9 @@ Central data format: `DataProto` in `train/data/protocol.py` — wraps TensorDic
 ## Gotchas
 
 - `transformers` must stay <4.52 — vllm 0.8.5 uses `all_special_tokens_extended` removed in transformers 5.x. Current pin: `4.51.3`.
+- vLLM weight sync accesses internal engine state: `llm_engine.model_executor.driver_worker.model_runner.model`.
 - `models/` is gitignored — model weights (~1.7GB for Qwen3.5-0.8B) must exist locally before training.
 - `train/models/actor.py` exists but is unused — the main.py loads models directly via `AutoModelForCausalLM`.
 - `eval/` directory is empty — evaluation scripts not yet implemented.
 - `data/*.parquet` is gitignored by default except `data/**/*.parquet` pattern.
-- vLLM weight sync accesses internal engine state: `llm_engine.model_executor.driver_worker.model_runner.model`.
 - vLLM initialization takes ~3 minutes on first run (CUDA kernel compilation/caching).
