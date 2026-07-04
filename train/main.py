@@ -49,13 +49,11 @@ def main(config: DictConfig):
         data_files=config.data.train_files,
         tokenizer=tokenizer,
         max_prompt_length=config.data.max_prompt_length,
-        max_response_length=config.data.max_response_length,
     )
     val_dataset = RLHFDataset(
         data_files=config.data.val_files,
         tokenizer=tokenizer,
         max_prompt_length=config.data.max_prompt_length,
-        max_response_length=config.data.max_response_length,
     )
 
     # Create reward function
