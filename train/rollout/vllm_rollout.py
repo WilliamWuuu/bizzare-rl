@@ -11,6 +11,15 @@ from typing import Dict, List, Optional, Union
 
 import torch
 from tensordict import TensorDict
+
+# Fix vllm 0.9.x registration conflict with transformers 5.x
+# vllm tries to register "aimv2" which already exists in newer transformers
+from transformers.models.auto.configuration_auto import AutoConfig as _AutoConfig
+_orig_register = _AutoConfig.register
+def _patched_register(model_type, config, exist_ok=False, **kwargs):
+    return _orig_register(model_type, config, exist_ok=True, **kwargs)
+_AutoConfig.register = _patched_register
+
 from vllm import LLM, SamplingParams
 
 from train.data.protocol import DataProto
