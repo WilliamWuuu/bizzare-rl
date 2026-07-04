@@ -115,20 +115,38 @@ class VLLMRollout:
             state_dict: A dict mapping parameter names to tensors (from the
                 training model's ``state_dict()`` or ``named_parameters()``).
         """
-        model = self.inference_engine.llm_engine.model_executor.driver_worker.model_runner.model
-        device = next(model.parameters()).device
-        dtype = next(model.parameters()).dtype
+        llm_engine = self.inference_engine.llm_engine
 
-        weight_iter = ((name, param.to(device=device, dtype=dtype)) for name, param in state_dict.items())
-        loaded = model.load_weights(weight_iter)
-        logger.debug("Loaded %d weight tensors into vLLM model", loaded)
+        # vllm 0.9.x V1 engine: use collective_rpc to load weights on worker
+        if hasattr(llm_engine, "engine_core"):
+            # V1 engine path
+            def _load_weights(worker):
+                model = worker.model_runner.model
+                device = next(model.parameters()).device
+                dtype = next(model.parameters()).dtype
+                weight_iter = ((n, p.to(device=device, dtype=dtype)) for n, p in state_dict.items())
+                model.load_weights(weight_iter)
+                for module in model.modules():
+                    qm = getattr(module, "quant_method", None)
+                    if qm is not None:
+                        qm.process_weights_after_loading(module)
+                    if hasattr(module, "process_weights_after_loading"):
+                        module.process_weights_after_loading()
 
-        for module in model.modules():
-            quant_method = getattr(module, "quant_method", None)
-            if quant_method is not None:
-                quant_method.process_weights_after_loading(module)
-            if hasattr(module, "process_weights_after_loading"):
-                module.process_weights_after_loading()
+            llm_engine.collective_rpc(_load_weights)
+        else:
+            # Legacy vllm path (< 0.9)
+            model = llm_engine.model_executor.driver_worker.model_runner.model
+            device = next(model.parameters()).device
+            dtype = next(model.parameters()).dtype
+            weight_iter = ((n, p.to(device=device, dtype=dtype)) for n, p in state_dict.items())
+            model.load_weights(weight_iter)
+            for module in model.modules():
+                qm = getattr(module, "quant_method", None)
+                if qm is not None:
+                    qm.process_weights_after_loading(module)
+                if hasattr(module, "process_weights_after_loading"):
+                    module.process_weights_after_loading()
 
     # ------------------------------------------------------------------
     # Generation
