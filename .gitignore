@@ -127,6 +127,9 @@ ENV/
 # uv
 .uv/
 
+# model weights (large files, download separately)
+models/
+
 
 # local logs
 logs

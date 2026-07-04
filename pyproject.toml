@@ -25,6 +25,9 @@ dependencies = [
 math = ["math-verify"]
 dev = ["pytest", "ruff"]
 
+[tool.hatch.build.targets.wheel]
+packages = ["train"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
