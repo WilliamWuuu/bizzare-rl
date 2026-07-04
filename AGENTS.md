@@ -67,3 +67,4 @@ Central data format: `DataProto` in `train/data/protocol.py` — wraps TensorDic
 - `eval/` directory is empty — evaluation scripts not yet implemented.
 - `data/*.parquet` is gitignored by default except `data/**/*.parquet` pattern.
 - vLLM initialization takes ~3 minutes on first run (CUDA kernel compilation/caching).
+- **vLLM Colocate Mode**: Uses `sleep(level=2)` / `wake_up(tags=["weights"])` to share GPU with training model. vLLM sleeps during training (freeing ALL GPU memory), wakes up for generation, then sleeps again. Weight sync happens before generation, not after training.
