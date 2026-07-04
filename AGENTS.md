@@ -10,15 +10,15 @@ uv sync
 uv sync --extra math   # adds math-verify for reward scoring
 
 # Train (Hydra config, overrides via CLI)
-uv run python -m train.main
-uv run python -m train.main algorithm.adv_estimator=gae   # PPO mode
+uv run python -m train.main                              # GRPO (default)
+uv run python -m train.main --config-name=ppo_trainer    # PPO
 
 # No test suite exists yet
 ```
 
 ## Architecture
 
-Entry point: `train/main.py` — Hydra loads `configs/ppo_trainer.yaml`, builds model + tokenizer + vLLM rollout + reward manager, then calls `SingleGPUTrainer.fit()`.
+Entry point: `train/main.py` — Hydra loads `configs/ppo_trainer.yaml` or `configs/grpo_trainer.yaml`, builds model + tokenizer + vLLM rollout + reward manager, then calls `SingleGPUTrainer.fit()`.
 
 Core pipeline per training step (in `train/trainer.py`):
 1. vLLM generates N responses per prompt (`train/rollout/vllm_rollout.py`)
@@ -50,7 +50,7 @@ Central data format: `DataProto` in `train/data/protocol.py` — wraps TensorDic
 
 ## Key conventions
 
-- **Config**: Hydra YAML at `configs/ppo_trainer.yaml`. Override any key via CLI: `key=value`
+- **Config**: Hydra YAML at `configs/ppo_trainer.yaml` (PPO) or `configs/grpo_trainer.yaml` (GRPO, default). Override any key via CLI: `key=value`
 - **Model weights**: stored in `models/` (gitignored). Must download separately before training.
 - **Data**: Parquet files in `data/` (9 benchmark datasets). Training data path configured in YAML.
 - **Monitoring**: SwanLab (API key in config `trainer.swanlab_api_key`), optional wandb, console fallback.
@@ -60,9 +60,10 @@ Central data format: `DataProto` in `train/data/protocol.py` — wraps TensorDic
 
 ## Gotchas
 
+- `transformers` must stay <4.52 — vllm 0.8.5 uses `all_special_tokens_extended` removed in transformers 5.x. Current pin: `4.51.3`.
 - `models/` is gitignored — model weights (~1.7GB for Qwen3.5-0.8B) must exist locally before training.
 - `train/models/actor.py` exists but is unused — the main.py loads models directly via `AutoModelForCausalLM`.
 - `eval/` directory is empty — evaluation scripts not yet implemented.
 - `data/*.parquet` is gitignored by default except `data/**/*.parquet` pattern.
 - vLLM weight sync accesses internal engine state: `llm_engine.model_executor.driver_worker.model_runner.model`.
-- `ref.use_torch_compile` in config references `${actor.use_torch_compile}` which doesn't exist — will fail if ref model is enabled. Remove or define the key.
+- vLLM initialization takes ~3 minutes on first run (CUDA kernel compilation/caching).
