@@ -6,8 +6,8 @@
 # ──────────────────────────────────────────────
 data:
   tokenizer: null  # falls back to actor model path
-  train_files: ~/data/rlhf/gsm8k/train.parquet
-  val_files: ~/data/rlhf/gsm8k/test.parquet
+  train_files: data/MATH-500/test.parquet
+  val_files: data/AIME24/test.parquet
   prompt_key: prompt
   reward_fn_key: data_source
   max_prompt_length: 512
