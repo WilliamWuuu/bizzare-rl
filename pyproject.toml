@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "torch==2.6.0",
-    "transformers>=4.40.0",
+    "transformers>=4.46.0,<4.52.0",
     "vllm>=0.4.0",
     "datasets",
     "hydra-core",
