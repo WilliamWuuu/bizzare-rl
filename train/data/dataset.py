@@ -201,6 +201,12 @@ class RLHFDataset(Dataset):
                 raise RuntimeError(f"Prompt length {len(raw_ids)} exceeds {self.max_prompt_length}")
         row["raw_prompt_ids"] = raw_ids
 
+        # Extract ground truth from reward_model if present
+        if "reward_model" in row and isinstance(row["reward_model"], dict):
+            rm = row["reward_model"]
+            if "ground_truth" in rm:
+                row["ground_truth"] = rm["ground_truth"]
+
         if self.return_raw_chat:
             row["raw_prompt"] = messages
 
