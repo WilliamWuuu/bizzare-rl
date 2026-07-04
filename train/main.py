@@ -10,6 +10,7 @@ from omegaconf import DictConfig
 def main(config: DictConfig):
     import torch
     from train.data.dataset import RLHFDataset
+    from train.models.actor import ActorModel
     from train.rewards.manager import RewardManager
     from train.rollout.vllm_rollout import VLLMRollout
     from train.trainer import SingleGPUTrainer
@@ -22,19 +23,41 @@ def main(config: DictConfig):
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    actor_model = AutoModelForCausalLM.from_pretrained(
+    hf_model = AutoModelForCausalLM.from_pretrained(
         config.actor.model.path,
         torch_dtype=torch.bfloat16,
         trust_remote_code=True,
     ).to(device)
 
+    # Create optimizer
+    optimizer = torch.optim.AdamW(
+        hf_model.parameters(),
+        lr=config.actor.optim.lr,
+        weight_decay=config.actor.optim.weight_decay,
+    )
+
+    # Wrap with ActorModel interface
+    actor_model = ActorModel(
+        model=hf_model,
+        optimizer=optimizer,
+        grad_clip=config.actor.grad_clip,
+        clip_ratio=config.actor.clip_ratio,
+        clip_ratio_low=config.actor.clip_ratio_low,
+        clip_ratio_high=config.actor.clip_ratio_high,
+        entropy_coeff=config.actor.entropy_coeff,
+        use_kl_loss=config.actor.use_kl_loss,
+        kl_loss_coef=config.actor.kl_loss_coef,
+        loss_agg_mode=config.actor.loss_agg_mode,
+    )
+
     ref_model = None
     if config.get("ref", {}).get("model", {}).get("path"):
-        ref_model = AutoModelForCausalLM.from_pretrained(
+        ref_hf_model = AutoModelForCausalLM.from_pretrained(
             config.ref.model.path,
             torch_dtype=torch.bfloat16,
             trust_remote_code=True,
         ).to(device)
+        ref_model = ActorModel(model=ref_hf_model)
 
     # Initialize vLLM rollout engine
     rollout_engine = VLLMRollout(
