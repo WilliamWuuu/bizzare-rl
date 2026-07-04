@@ -59,13 +59,13 @@ def main(config: DictConfig):
         ).to(device)
         ref_model = ActorModel(model=ref_hf_model)
 
-    # Initialize vLLM rollout engine
+    # Initialize vLLM rollout engine (colocate mode with sleep/wake_up)
     rollout_engine = VLLMRollout(
         model_path=config.actor.model.path,
         tensor_parallel_size=config.rollout.get("tensor_model_parallel_size", 1),
-        gpu_memory_utilization=config.rollout.get("gpu_memory_utilization", 0.4),
+        gpu_memory_utilization=config.rollout.get("gpu_memory_utilization", 0.3),
+        enable_sleep_mode=True,
     )
-    rollout_engine.update_weights(actor_model.state_dict())
 
     # Create datasets
     train_dataset = RLHFDataset(

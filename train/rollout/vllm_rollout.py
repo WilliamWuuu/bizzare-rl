@@ -1,8 +1,8 @@
 """Single-GPU vLLM rollout for online RL training.
 
 Wraps the vLLM LLM engine for text generation with weight synchronization
-from a training model. Adapted from JustRL's vLLM rollout, simplified for
-single-GPU (no tensor parallelism, no Megatron, no FSDP).
+from a training model. Uses colocate mode with sleep/wake_up to share GPU
+memory with the training model (inspired by TRL).
 """
 
 import logging
@@ -14,7 +14,6 @@ import torch
 from tensordict import TensorDict
 
 # Fix vllm 0.9.x registration conflict with transformers 5.x
-# vllm tries to register "aimv2" which already exists in newer transformers
 from transformers.models.auto.configuration_auto import AutoConfig as _AutoConfig
 _orig_register = _AutoConfig.register
 def _patched_register(model_type, config, exist_ok=False, **kwargs):
@@ -39,22 +38,22 @@ def _pre_process_inputs(pad_token_id: int, prompt_token_ids: torch.Tensor) -> Li
 
 
 class VLLMRollout:
-    """vLLM-based rollout worker for single-GPU RL training.
+    """vLLM-based rollout worker for single-GPU RL training (colocate mode).
 
-    Manages a vLLM LLM engine for fast autoregressive generation and supports
-    syncing weights from the training model after each policy update.
+    Uses vLLM's sleep/wake_up API to share GPU memory with the training model.
+    During generation, vLLM wakes up and uses GPU; during training, vLLM sleeps
+    and frees all GPU memory for the training model.
 
     Args:
         model_path: HuggingFace model path or identifier.
         tensor_parallel_size: Must be 1 for single-GPU.
-        gpu_memory_utilization: Fraction of GPU memory for vLLM KV cache.
-        max_model_len: Maximum sequence length (prompt + response). If None,
-            inferred from the model config.
+        gpu_memory_utilization: Fraction of GPU memory for vLLM (default 0.3).
+        max_model_len: Maximum sequence length (prompt + response).
         dtype: Model data type ("auto", "float16", "bfloat16", "float32").
-        enforce_eager: Disable CUDA graph (required if freeing cache engine).
+        enforce_eager: Disable CUDA graph.
         max_num_batched_tokens: Max tokens per vLLM scheduling step.
-        load_format: Weight loading format. Use "dummy" when syncing weights
-            from a training model, "auto" to load from model_path.
+        load_format: Weight loading format ("dummy" for colocate mode).
+        enable_sleep_mode: Use sleep/wake_up for memory management (default True).
         **kwargs: Extra arguments forwarded to vllm.LLM.
     """
 
@@ -62,17 +61,20 @@ class VLLMRollout:
         self,
         model_path: str,
         tensor_parallel_size: int = 1,
-        gpu_memory_utilization: float = 0.4,
+        gpu_memory_utilization: float = 0.3,
         max_model_len: Optional[int] = None,
         dtype: str = "auto",
         enforce_eager: bool = True,
         max_num_batched_tokens: int = 8192,
         load_format: str = "dummy",
+        enable_sleep_mode: bool = True,
         **kwargs,
     ):
         assert tensor_parallel_size == 1, "Only single-GPU (tensor_parallel_size=1) is supported"
 
         self.model_path = model_path
+        self.enable_sleep_mode = enable_sleep_mode
+
         self.inference_engine = LLM(
             model=model_path,
             tensor_parallel_size=tensor_parallel_size,
@@ -83,6 +85,7 @@ class VLLMRollout:
             max_num_batched_tokens=max_num_batched_tokens,
             load_format=load_format,
             disable_log_stats=True,
+            enable_sleep_mode=enable_sleep_mode,
             **kwargs,
         )
 
@@ -100,10 +103,32 @@ class VLLMRollout:
             detokenize=False,
         )
 
+        # Put vLLM to sleep immediately after init to free GPU for training
+        if self.enable_sleep_mode:
+            self.inference_engine.sleep(level=2)
+            torch.cuda.empty_cache()
+
         logger.info(
-            "VLLMRollout initialized: model=%s, gpu_mem=%.2f, max_model_len=%s, load_format=%s",
-            model_path, gpu_memory_utilization, max_model_len, load_format,
+            "VLLMRollout initialized (colocate mode): model=%s, gpu_mem=%.2f, "
+            "max_model_len=%s, sleep_mode=%s",
+            model_path, gpu_memory_utilization, max_model_len, enable_sleep_mode,
         )
+
+    # ------------------------------------------------------------------
+    # Memory management (colocate mode)
+    # ------------------------------------------------------------------
+
+    def wake_up(self):
+        """Wake up vLLM engine, restoring weight memory on GPU."""
+        if self.enable_sleep_mode:
+            torch.cuda.empty_cache()
+            self.inference_engine.wake_up(tags=["weights"])
+
+    def sleep(self):
+        """Put vLLM engine to sleep, freeing all GPU memory."""
+        if self.enable_sleep_mode:
+            self.inference_engine.sleep(level=2)
+            torch.cuda.empty_cache()
 
     # ------------------------------------------------------------------
     # Weight synchronization
@@ -112,18 +137,12 @@ class VLLMRollout:
     def update_weights(self, state_dict: Dict[str, torch.Tensor]) -> None:
         """Sync weights from the training model into the vLLM engine.
 
-        This is the core method for online RL: after each policy gradient update,
-        call this to refresh the vLLM inference engine with the new weights.
-
-        Args:
-            state_dict: A dict mapping parameter names to tensors (from the
-                training model's ``state_dict()`` or ``named_parameters()``).
+        Must be called after wake_up() and before generate().
         """
         llm_engine = self.inference_engine.llm_engine
 
         # vllm 0.9.x V1 engine: use collective_rpc to load weights on worker
         if hasattr(llm_engine, "engine_core"):
-            # V1 engine path
             def _load_weights(worker):
                 model = worker.model_runner.model
                 device = next(model.parameters()).device
@@ -139,12 +158,6 @@ class VLLMRollout:
             dtype = next(model.parameters()).dtype
             weight_iter = ((n, p.to(device=device, dtype=dtype)) for n, p in state_dict.items())
             model.load_weights(weight_iter)
-            for module in model.modules():
-                qm = getattr(module, "quant_method", None)
-                if qm is not None:
-                    qm.process_weights_after_loading(module)
-                if hasattr(module, "process_weights_after_loading"):
-                    module.process_weights_after_loading()
 
     # ------------------------------------------------------------------
     # Generation
@@ -165,25 +178,12 @@ class VLLMRollout:
     ) -> DataProto:
         """Generate responses for a batch of tokenized prompts.
 
-        Args:
-            prompts: DataProto with batch containing ``input_ids`` (left-padded),
-                ``attention_mask``, and ``position_ids``.
-            sampling_params: Optional vLLM SamplingParams to override defaults.
-            n: Number of return sequences per prompt.
-            temperature: Sampling temperature (0 = greedy).
-            top_k: Top-k sampling (-1 = disabled).
-            top_p: Nucleus sampling threshold.
-            max_tokens: Max response tokens. Defaults to response_length from
-                meta_info or 512.
-            do_sample: If False, forces greedy decoding regardless of other params.
-            **kwargs: Additional SamplingParams fields.
-
-        Returns:
-            DataProto with batch keys: ``prompts``, ``responses``, ``input_ids``
-            (full sequence), ``rollout_log_probs``, ``attention_mask``,
-            ``position_ids``.
+        Handles wake_up/generate/sleep cycle automatically when sleep_mode is enabled.
         """
-        input_ids = prompts.batch["input_ids"]       # (bs, prompt_length)
+        # Wake up vLLM if in sleep mode
+        self.wake_up()
+
+        input_ids = prompts.batch["input_ids"]
         attention_mask = prompts.batch["attention_mask"]
         position_ids = prompts.batch["position_ids"]
         eos_token_id = prompts.meta_info.get("eos_token_id", self._tokenizer.eos_token_id)
@@ -247,7 +247,7 @@ class VLLMRollout:
         response_position_ids = position_ids[:, -1:] + delta_position_id
         position_ids = torch.cat([position_ids, response_position_ids], dim=-1)
 
-        # Build attention mask: prompt (left-padded) + response (right-padded, masked up to first EOS)
+        # Build attention mask
         response_attention_mask = get_response_mask(
             response_id=response, eos_token=eos_token_id, dtype=attention_mask.dtype,
         )
@@ -264,6 +264,9 @@ class VLLMRollout:
             },
             batch_size=batch_size,
         )
+
+        # Put vLLM back to sleep to free GPU for training
+        self.sleep()
 
         return DataProto(batch=batch)
 
@@ -312,6 +315,8 @@ class VLLMRollout:
 
     def close(self):
         """Release vLLM engine resources."""
+        if self.enable_sleep_mode:
+            self.wake_up()
         del self.inference_engine
         torch.cuda.empty_cache()
         logger.info("VLLMRollout closed")

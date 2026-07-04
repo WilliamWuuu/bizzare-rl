@@ -409,13 +409,24 @@ class SingleGPUTrainer:
     # ------------------------------------------------------------------
 
     def _generate_sequences(self, gen_batch: DataProto) -> DataProto:
-        """Generate responses using the rollout engine."""
+        """Generate responses using the rollout engine.
+
+        In colocate mode, the rollout engine handles sleep/wake_up automatically.
+        Weights are synced before generation if this is a new training step.
+        """
         if self.rollout_engine is None:
             raise ValueError("rollout_engine is required for generation")
 
-        # The rollout engine should accept a DataProto-like object and return
-        # a DataProto with batch keys: responses, prompts (optional),
-        # rollout_log_probs (optional), and matching attention_mask / position_ids.
+        # Sync weights to vLLM if this is a new step (colocate mode)
+        if hasattr(self.rollout_engine, 'enable_sleep_mode') and self.rollout_engine.enable_sleep_mode:
+            if not hasattr(self, '_last_synced_step'):
+                self._last_synced_step = -1
+            if self.global_steps != self._last_synced_step:
+                # Wake up vLLM, sync weights, then generate will put it back to sleep
+                self.rollout_engine.wake_up()
+                self.rollout_engine.update_weights(self.actor_model.state_dict())
+                self._last_synced_step = self.global_steps
+
         n = self.config.rollout.get("n", 1)
         gen_batch.meta_info = {
             "eos_token_id": self.tokenizer.eos_token_id,
@@ -628,10 +639,8 @@ class SingleGPUTrainer:
                     for k, v in actor_metrics.items():
                         metrics[f"actor/{k}"] = v if isinstance(v, float) else v.detach().item()
 
-            # 9. Sync rollout engine weights
-            with _timer("sync_weights", timing_raw):
-                if self.rollout_engine is not None and hasattr(self.rollout_engine, "update_weights"):
-                    self.rollout_engine.update_weights(self.actor_model)
+            # 9. Weight sync is now done before generation in colocate mode
+            # (see _generate_sequences)
 
         # -- collect metrics --------------------------------------------
         metrics.update(compute_data_metrics(batch=batch, use_critic=self.use_critic))
