@@ -130,12 +130,6 @@ class VLLMRollout:
                 dtype = next(model.parameters()).dtype
                 weight_iter = ((n, p.to(device=device, dtype=dtype)) for n, p in state_dict.items())
                 model.load_weights(weight_iter)
-                for module in model.modules():
-                    qm = getattr(module, "quant_method", None)
-                    if qm is not None:
-                        qm.process_weights_after_loading(module)
-                    if hasattr(module, "process_weights_after_loading"):
-                        module.process_weights_after_loading()
 
             llm_engine.collective_rpc(_load_weights)
         else:
