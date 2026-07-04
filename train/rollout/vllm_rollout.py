@@ -178,10 +178,12 @@ class VLLMRollout:
     ) -> DataProto:
         """Generate responses for a batch of tokenized prompts.
 
-        Handles wake_up/generate/sleep cycle automatically when sleep_mode is enabled.
+        Caller must call wake_up() + update_weights() before this method.
+        This method wakes up KV cache, generates, then puts vLLM back to sleep.
         """
-        # Wake up vLLM if in sleep mode
-        self.wake_up()
+        # Wake up KV cache for generation (weights already awake from update_weights)
+        if self.enable_sleep_mode:
+            self.inference_engine.wake_up(tags=["kv_cache"])
 
         input_ids = prompts.batch["input_ids"]
         attention_mask = prompts.batch["attention_mask"]
