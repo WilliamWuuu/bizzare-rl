@@ -416,6 +416,7 @@ class SingleGPUTrainer:
         # The rollout engine should accept a DataProto-like object and return
         # a DataProto with batch keys: responses, prompts (optional),
         # rollout_log_probs (optional), and matching attention_mask / position_ids.
+        n = self.config.rollout.get("n", 1)
         gen_batch.meta_info = {
             "eos_token_id": self.tokenizer.eos_token_id,
             "pad_token_id": self.tokenizer.pad_token_id,
@@ -423,8 +424,9 @@ class SingleGPUTrainer:
             "temperature": self.config.rollout.temperature,
             "top_k": self.config.rollout.top_k,
             "top_p": self.config.rollout.top_p,
+            "n": n,
         }
-        output = self.rollout_engine.generate(gen_batch)
+        output = self.rollout_engine.generate(gen_batch, n=n)
         return output
 
     # ------------------------------------------------------------------
@@ -538,10 +540,10 @@ class SingleGPUTrainer:
                 gen_batch_output = self._generate_sequences(gen_batch)
 
             # Assign unique IDs and repeat for GRPO
+            n = cfg.rollout.get("n", 1)
             batch.non_tensor_batch["uid"] = np.array(
                 [str(uuid.uuid4()) for _ in range(len(batch.batch))], dtype=object
             )
-            n = cfg.rollout.get("n", 1)
             if n > 1:
                 batch = batch.repeat(repeat_times=n, interleave=True)
             batch = batch.union(gen_batch_output)
