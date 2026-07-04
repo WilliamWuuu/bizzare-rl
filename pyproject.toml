@@ -1,0 +1,30 @@
+[project]
+name = "bizzare-rl"
+version = "0.1.0"
+description = "Single-GPU RL post-training for LLMs (PPO + GRPO)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.1.0",
+    "transformers>=4.40.0",
+    "vllm>=0.4.0",
+    "datasets",
+    "hydra-core",
+    "omegaconf",
+    "wandb",
+    "numpy",
+    "pyarrow>=14.0.0",
+    "tensordict",
+    "peft",
+    "accelerate",
+    "codetiming",
+    "tqdm",
+]
+
+[project.optional-dependencies]
+math = ["math-verify"]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

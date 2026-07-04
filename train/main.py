@@ -1,0 +1,85 @@
+"""Entry point for bizzare-rl training."""
+
+import hydra
+from omegaconf import DictConfig
+
+
+@hydra.main(config_path="../configs", config_name="ppo_trainer", version_base=None)
+def main(config: DictConfig):
+    import torch
+    from train.data.dataset import RLHFDataset
+    from train.rewards.manager import RewardManager
+    from train.rollout.vllm_rollout import VLLMRollout
+    from train.trainer import SingleGPUTrainer
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    # Load tokenizer and model
+    tokenizer = AutoTokenizer.from_pretrained(config.actor.model.path, trust_remote_code=True)
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+
+    actor_model = AutoModelForCausalLM.from_pretrained(
+        config.actor.model.path,
+        torch_dtype=torch.bfloat16,
+        trust_remote_code=True,
+    ).to(device)
+
+    ref_model = None
+    if config.get("ref", {}).get("model", {}).get("path"):
+        ref_model = AutoModelForCausalLM.from_pretrained(
+            config.ref.model.path,
+            torch_dtype=torch.bfloat16,
+            trust_remote_code=True,
+        ).to(device)
+
+    # Initialize vLLM rollout engine
+    rollout_engine = VLLMRollout(
+        model_path=config.actor.model.path,
+        tensor_parallel_size=config.rollout.get("tensor_model_parallel_size", 1),
+        gpu_memory_utilization=config.rollout.get("gpu_memory_utilization", 0.4),
+    )
+    rollout_engine.update_weights(actor_model.state_dict())
+
+    # Create datasets
+    train_dataset = RLHFDataset(
+        data_files=config.data.train_files,
+        tokenizer=tokenizer,
+        max_prompt_length=config.data.max_prompt_length,
+        max_response_length=config.data.max_response_length,
+    )
+    val_dataset = RLHFDataset(
+        data_files=config.data.val_files,
+        tokenizer=tokenizer,
+        max_prompt_length=config.data.max_prompt_length,
+        max_response_length=config.data.max_response_length,
+    )
+
+    # Create reward function
+    reward_fn = RewardManager(
+        tokenizer=tokenizer,
+        reward_fn_key=config.data.get("reward_fn_key", "default"),
+    )
+
+    # Create trainer
+    trainer = SingleGPUTrainer(
+        config=config,
+        actor_model=actor_model,
+        ref_model=ref_model,
+        rollout_engine=rollout_engine,
+        reward_fn=reward_fn,
+        tokenizer=tokenizer,
+        train_dataset=train_dataset,
+        val_dataset=val_dataset,
+    )
+
+    # Train
+    trainer.fit()
+
+    # Cleanup
+    rollout_engine.close()
+
+
+if __name__ == "__main__":
+    main()
