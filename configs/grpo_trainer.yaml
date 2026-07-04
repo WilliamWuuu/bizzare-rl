@@ -77,7 +77,7 @@ rollout:
   prompt_length: ${data.max_prompt_length}
   response_length: ${data.max_response_length}
   dtype: bfloat16
-  gpu_memory_utilization: 0.4
+  gpu_memory_utilization: 0.2
   ignore_eos: false
   enforce_eager: true
   free_cache_engine: true
