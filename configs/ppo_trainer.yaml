@@ -134,6 +134,7 @@ trainer:
   project_name: bizzare-rl
   experiment_name: gsm8k-grpo
   logger: [console, swanlab]
+  swanlab_api_key: I49ZL28nfaz8pkcxz65YD
   log_val_generations: 0
   save_freq: -1  # -1 to disable periodic saving
   test_freq: -1

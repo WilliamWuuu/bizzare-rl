@@ -20,11 +20,13 @@ class Tracking:
         experiment_name: str,
         default_backend: Optional[List[str]] = None,
         config: Optional[Dict] = None,
+        api_key: Optional[str] = None,
     ):
         self.project_name = project_name
         self.experiment_name = experiment_name
         self.backends = default_backend or ["console"]
         self.config = config or {}
+        self.api_key = api_key
         self._swanlab_run = None
         self._wandb_run = None
 
@@ -45,7 +47,9 @@ class Tracking:
         try:
             import swanlab
 
-            api_key = os.environ.get("SWANLAB_API_KEY", "")
+            api_key = self.api_key or os.environ.get("SWANLAB_API_KEY", "")
+            if api_key:
+                os.environ["SWANLAB_API_KEY"] = api_key
             mode = "online" if api_key else "local"
 
             self._swanlab_run = swanlab.init(

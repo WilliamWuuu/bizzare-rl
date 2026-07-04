@@ -800,6 +800,7 @@ class SingleGPUTrainer:
                 experiment_name=self.config.trainer.experiment_name,
                 default_backend=self.config.trainer.logger,
                 config=OmegaConf.to_container(self.config, resolve=True),
+                api_key=self.config.trainer.get("swanlab_api_key"),
             )
         except ImportError:
             # Fallback: simple dict logger
