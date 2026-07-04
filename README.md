@@ -8,6 +8,7 @@ Single-GPU RL post-training for large language models. Implements PPO and GRPO a
 - **PPO** (Proximal Policy Optimization) - With clipped policy loss and optional dual-clip, GAE advantage estimation
 - **vLLM rollout** - Fast inference for response generation with weight sync from training model
 - **Math reward scoring** - Built-in math answer verification with `\\boxed{}` extraction
+- **SwanLab monitoring** - Training metrics visualization and experiment tracking
 - **Hydra config** - Flexible configuration management
 
 ## Setup
@@ -21,6 +22,9 @@ uv sync
 
 # Optional: install math-verify for reward scoring
 uv sync --extra math
+
+# Configure SwanLab (training monitoring)
+export SWANLAB_API_KEY=your_api_key_here
 ```
 
 ## Usage

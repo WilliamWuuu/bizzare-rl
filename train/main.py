@@ -1,5 +1,7 @@
 """Entry point for bizzare-rl training."""
 
+import os
+
 import hydra
 from omegaconf import DictConfig
 

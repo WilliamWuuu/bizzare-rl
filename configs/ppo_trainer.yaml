@@ -133,7 +133,7 @@ trainer:
   total_training_steps: null
   project_name: bizzare-rl
   experiment_name: gsm8k-grpo
-  logger: [console, wandb]
+  logger: [console, swanlab]
   log_val_generations: 0
   save_freq: -1  # -1 to disable periodic saving
   test_freq: -1

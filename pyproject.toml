@@ -12,6 +12,7 @@ dependencies = [
     "hydra-core",
     "omegaconf",
     "wandb",
+    "swanlab",
     "numpy",
     "pyarrow>=14.0.0",
     "tensordict",
