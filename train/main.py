@@ -6,7 +6,7 @@ import hydra
 from omegaconf import DictConfig
 
 
-@hydra.main(config_path="../configs", config_name="ppo_trainer", version_base=None)
+@hydra.main(config_path="../configs", config_name="grpo_trainer", version_base=None)
 def main(config: DictConfig):
     import torch
     from train.data.dataset import RLHFDataset

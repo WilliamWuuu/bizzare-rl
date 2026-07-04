@@ -1,0 +1,146 @@
+# GRPO trainer config for bizzare-rl
+# Group Relative Policy Optimization — no critic, multiple responses per prompt.
+
+# ──────────────────────────────────────────────
+# Data
+# ──────────────────────────────────────────────
+data:
+  tokenizer: null  # falls back to actor model path
+  train_files: ~/data/rlhf/gsm8k/train.parquet
+  val_files: ~/data/rlhf/gsm8k/test.parquet
+  prompt_key: prompt
+  reward_fn_key: data_source
+  max_prompt_length: 512
+  max_response_length: 512
+  train_batch_size: 256
+  val_batch_size: null
+  return_raw_input_ids: false
+  return_raw_chat: false
+  shuffle: true
+  filter_overlong_prompts: false
+  truncation: error
+
+# ──────────────────────────────────────────────
+# Actor (policy model + training)
+# ──────────────────────────────────────────────
+actor:
+  model:
+    path: models/Qwen3.5-0.8B
+    override_config: {}
+    enable_gradient_checkpointing: true
+    trust_remote_code: false
+    lora_rank: 0  # set > 0 to enable LoRA
+    lora_alpha: 16
+    target_modules: all-linear
+  ppo_mini_batch_size: 64
+  ppo_micro_batch_size: null  # auto
+  grad_clip: 1.0
+  clip_ratio: 0.2
+  clip_ratio_low: 0.2
+  clip_ratio_high: 0.2
+  loss_agg_mode: token-mean
+  entropy_coeff: 0.0
+  use_kl_loss: true  # true for GRPO
+  kl_loss_coef: 0.001
+  kl_loss_type: low_var_kl
+  ppo_epochs: 1
+  shuffle: false
+  checkpoint:
+    contents: [model, optimizer, extra]
+  optim:
+    lr: 1e-6
+    lr_warmup_steps: -1  # negative → use ratio
+    lr_warmup_steps_ratio: 0.0
+    min_lr_ratio: 0.0
+    num_cycles: 0.5
+    warmup_style: constant  # constant | cosine
+    total_training_steps: -1  # overridden at runtime
+    weight_decay: 0.01
+
+# ──────────────────────────────────────────────
+# Reference model (for KL)
+# ──────────────────────────────────────────────
+ref:
+  log_prob_micro_batch_size: null  # auto
+  model:
+    path: ${actor.model.path}  # reuse same model as reference
+  use_torch_compile: false
+
+# ──────────────────────────────────────────────
+# Rollout (generation via vLLM)
+# ──────────────────────────────────────────────
+rollout:
+  name: vllm
+  temperature: 1.0
+  top_k: -1
+  top_p: 1.0
+  prompt_length: ${data.max_prompt_length}
+  response_length: ${data.max_response_length}
+  dtype: bfloat16
+  gpu_memory_utilization: 0.4
+  ignore_eos: false
+  enforce_eager: true
+  free_cache_engine: true
+  load_format: auto
+  tensor_model_parallel_size: 1
+  max_num_batched_tokens: 4096
+  max_model_len: null
+  max_num_seqs: 256
+  enable_chunked_prefill: true
+  disable_log_stats: true
+  do_sample: true
+  n: 16  # > 1 for GRPO
+  val_kwargs:
+    top_k: -1
+    top_p: 1.0
+    temperature: 0
+    n: 1
+    do_sample: false
+
+# ──────────────────────────────────────────────
+# Reward
+# ──────────────────────────────────────────────
+reward:
+  enable: false
+  model_path: null
+  micro_batch_size: null
+  max_length: null
+
+custom_reward_function:
+  path: null
+  name: compute_score
+
+# ──────────────────────────────────────────────
+# Algorithm (GRPO / PPO)
+# ──────────────────────────────────────────────
+algorithm:
+  gamma: 1.0
+  lam: 1.0
+  adv_estimator: grpo  # grpo | gae
+  norm_adv_by_std_in_grpo: true
+  use_kl_in_reward: false
+  kl_penalty: kl
+  kl_ctrl:
+    type: fixed
+    kl_coef: 0.001
+    horizon: 10000
+    target_kl: 0.1
+
+# ──────────────────────────────────────────────
+# Trainer
+# ──────────────────────────────────────────────
+trainer:
+  total_epochs: 30
+  total_training_steps: null
+  project_name: bizzare-rl
+  experiment_name: grpo
+  logger: [console, swanlab]
+  swanlab_api_key: I49ZL28nfaz8pkcxz65YD
+  log_val_generations: 0
+  save_freq: -1  # -1 to disable periodic saving
+  test_freq: -1
+  resume_mode: auto  # auto | disable | resume_path
+  resume_from_path: null
+  val_before_train: true
+  default_local_dir: checkpoints/${trainer.project_name}/${trainer.experiment_name}
+  device: cuda

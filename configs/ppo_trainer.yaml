@@ -1,6 +1,5 @@
-# Single-GPU PPO/GRPO trainer config for bizzare-rl
-# Simplified from verl ppo_trainer.yaml — no distributed, Ray, or FSDP settings.
-# Model: Qwen3.5-0.8B, Algorithm: GRPO (default)
+# PPO trainer config for bizzare-rl
+# Proximal Policy Optimization with GAE — uses critic network, single response per prompt.
 
 # ──────────────────────────────────────────────
 # Data
@@ -41,8 +40,8 @@ actor:
   clip_ratio_high: 0.2
   loss_agg_mode: token-mean
   entropy_coeff: 0.0
-  use_kl_loss: true  # true for GRPO
-  kl_loss_coef: 0.001
+  use_kl_loss: false  # PPO uses KL in reward, not as loss
+  kl_loss_coef: 0.0
   kl_loss_type: low_var_kl
   ppo_epochs: 1
   shuffle: false
@@ -59,11 +58,29 @@ actor:
     weight_decay: 0.01
 
 # ──────────────────────────────────────────────
+# Critic (value model for GAE)
+# ──────────────────────────────────────────────
+critic:
+  model:
+    path: models/Qwen3.5-0.8B  # can share or use separate value head model
+    enable_gradient_checkpointing: true
+  optim:
+    lr: 1e-6
+    lr_warmup_steps_ratio: 0.0
+    weight_decay: 0.01
+  ppo_mini_batch_size: 64
+  ppo_micro_batch_size: null  # auto
+  grad_clip: 1.0
+  cliprange_value: 0.5
+
+# ──────────────────────────────────────────────
 # Reference model (for KL)
 # ──────────────────────────────────────────────
 ref:
   log_prob_micro_batch_size: null  # auto
-  use_torch_compile: ${actor.use_torch_compile}
+  model:
+    path: ${actor.model.path}
+  use_torch_compile: false
 
 # ──────────────────────────────────────────────
 # Rollout (generation via vLLM)
@@ -88,7 +105,7 @@ rollout:
   enable_chunked_prefill: true
   disable_log_stats: true
   do_sample: true
-  n: 16  # > 1 for GRPO
+  n: 1  # PPO uses 1 response per prompt
   val_kwargs:
     top_k: -1
     top_p: 1.0
@@ -110,18 +127,18 @@ custom_reward_function:
   name: compute_score
 
 # ──────────────────────────────────────────────
-# Algorithm (GRPO / PPO)
+# Algorithm (PPO with GAE)
 # ──────────────────────────────────────────────
 algorithm:
   gamma: 1.0
-  lam: 1.0
-  adv_estimator: grpo  # grpo | gae
+  lam: 0.95  # GAE lambda
+  adv_estimator: gae  # PPO uses GAE
   norm_adv_by_std_in_grpo: true
-  use_kl_in_reward: false
+  use_kl_in_reward: true  # PPO penalizes KL in reward
   kl_penalty: kl
   kl_ctrl:
-    type: fixed
-    kl_coef: 0.001
+    type: adaptive  # adaptive KL controller for PPO
+    kl_coef: 0.02
     horizon: 10000
     target_kl: 0.1
 
@@ -132,7 +149,7 @@ trainer:
   total_epochs: 30
   total_training_steps: null
   project_name: bizzare-rl
-  experiment_name: gsm8k-grpo
+  experiment_name: ppo
   logger: [console, swanlab]
   swanlab_api_key: I49ZL28nfaz8pkcxz65YD
   log_val_generations: 0
