@@ -6,6 +6,7 @@ single-GPU (no tensor parallelism, no Megatron, no FSDP).
 """
 
 import logging
+import os
 from contextlib import contextmanager
 from typing import Dict, List, Optional, Union
 
@@ -19,6 +20,9 @@ _orig_register = _AutoConfig.register
 def _patched_register(model_type, config, exist_ok=False, **kwargs):
     return _orig_register(model_type, config, exist_ok=True, **kwargs)
 _AutoConfig.register = _patched_register
+
+# Allow pickle-based serialization for collective_rpc with callables
+os.environ.setdefault("VLLM_ALLOW_INSECURE_SERIALIZATION", "1")
 
 from vllm import LLM, SamplingParams
 
