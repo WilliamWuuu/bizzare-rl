@@ -10,8 +10,8 @@ data:
   val_files: data/AIME24/test.parquet
   prompt_key: prompt
   reward_fn_key: data_source
-  max_prompt_length: 512
-  max_response_length: 512
+  max_prompt_length: 1024
+  max_response_length: 2048
   train_batch_size: 256
   val_batch_size: null
   return_raw_input_ids: false
