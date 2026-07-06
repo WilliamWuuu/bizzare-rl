@@ -238,13 +238,13 @@ class ActorModel:
 
             # Compute policy loss
             pg_loss, pg_clipfrac, ppo_kl, pg_clipfrac_lower = compute_policy_loss(
-                old_log_probs=mb_old_log_probs,
-                new_log_probs=new_log_probs,
+                old_log_prob=mb_old_log_probs,
+                log_prob=new_log_probs,
                 advantages=mb_advantages,
                 response_mask=mb_response_mask,
-                clip_ratio=self.clip_ratio,
-                clip_ratio_low=self.clip_ratio_low,
-                clip_ratio_high=self.clip_ratio_high,
+                cliprange=self.clip_ratio,
+                cliprange_low=self.clip_ratio_low,
+                cliprange_high=self.clip_ratio_high,
                 loss_agg_mode=self.loss_agg_mode,
             )
 
