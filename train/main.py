@@ -27,7 +27,13 @@ def main(config: DictConfig):
         config.actor.model.path,
         torch_dtype=torch.bfloat16,
         trust_remote_code=True,
+        attn_implementation="flash_attention_2",
     ).to(device)
+
+    if config.actor.model.get("enable_gradient_checkpointing", False):
+        hf_model.gradient_checkpointing_enable(
+            gradient_checkpointing_kwargs={"use_reentrant": False}
+        )
 
     # Create optimizer
     optimizer = torch.optim.AdamW(
@@ -56,7 +62,12 @@ def main(config: DictConfig):
             config.ref.model.path,
             torch_dtype=torch.bfloat16,
             trust_remote_code=True,
+            attn_implementation="flash_attention_2",
         ).to(device)
+        if config.actor.model.get("enable_gradient_checkpointing", False):
+            ref_hf_model.gradient_checkpointing_enable(
+                gradient_checkpointing_kwargs={"use_reentrant": False}
+            )
         ref_model = ActorModel(model=ref_hf_model)
 
     # Initialize vLLM rollout engine (colocate mode with sleep/wake_up)
