@@ -578,6 +578,8 @@ class SingleGPUTrainer:
                 old_log_prob_result = self._compute_log_prob(batch)
                 entropys = old_log_prob_result.meta_info["entropys"]
                 response_masks = batch.batch["response_mask"]
+                device = response_masks.device
+                entropys = entropys.to(device)
                 loss_agg_mode = cfg.actor.loss_agg_mode
                 entropy_loss = agg_loss(loss_mat=entropys, loss_mask=response_masks, loss_agg_mode=loss_agg_mode)
                 metrics["actor/entropy_loss"] = entropy_loss.detach().item()
