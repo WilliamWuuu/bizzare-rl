@@ -83,11 +83,13 @@ def main(config: DictConfig):
         data_files=config.data.train_files,
         tokenizer=tokenizer,
         max_prompt_length=config.data.max_prompt_length,
+        use_boxed_suffix_prompt=config.data.get("use_boxed_suffix_prompt", False),
     )
     val_dataset = RLHFDataset(
         data_files=config.data.val_files,
         tokenizer=tokenizer,
         max_prompt_length=config.data.max_prompt_length,
+        use_boxed_suffix_prompt=config.data.get("use_boxed_suffix_prompt", False),
     )
 
     # Create reward function

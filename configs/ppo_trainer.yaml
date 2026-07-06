@@ -18,6 +18,7 @@ data:
   return_raw_chat: false
   shuffle: true
   filter_overlong_prompts: false
+  use_boxed_suffix_prompt: true
   truncation: error
 
 # ──────────────────────────────────────────────
