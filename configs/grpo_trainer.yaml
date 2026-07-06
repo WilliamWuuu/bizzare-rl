@@ -26,7 +26,7 @@ data:
 # ──────────────────────────────────────────────
 actor:
   model:
-    path: models/Qwen3-0.6B
+    path: models/Qwen3-1.7B
     override_config: {}
     enable_gradient_checkpointing: true
     trust_remote_code: false
@@ -131,7 +131,7 @@ algorithm:
 # Trainer
 # ──────────────────────────────────────────────
 trainer:
-  total_epochs: 30
+  total_epochs: 10
   total_training_steps: null
   project_name: bizzare-rl
   experiment_name: grpo

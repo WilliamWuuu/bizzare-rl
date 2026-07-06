@@ -26,7 +26,7 @@ data:
 # ──────────────────────────────────────────────
 actor:
   model:
-    path: models/Qwen3-0.6B
+    path: models/Qwen3-1.7B
     override_config: {}
     enable_gradient_checkpointing: true
     trust_remote_code: false
@@ -63,7 +63,7 @@ actor:
 # ──────────────────────────────────────────────
 critic:
   model:
-    path: models/Qwen3-0.6B  # can share or use separate value head model
+    path: models/Qwen3-1.7B  # can share or use separate value head model
     enable_gradient_checkpointing: true
   optim:
     lr: 1e-6
