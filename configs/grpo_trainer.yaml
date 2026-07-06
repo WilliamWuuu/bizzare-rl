@@ -33,7 +33,7 @@ actor:
     lora_alpha: 16
     target_modules: all-linear
   ppo_mini_batch_size: 64
-  ppo_micro_batch_size: null  # auto
+  ppo_micro_batch_size: 4  # micro-batch for gradient accumulation; null = full batch
   grad_clip: 1.0
   clip_ratio: 0.2
   clip_ratio_low: 0.2

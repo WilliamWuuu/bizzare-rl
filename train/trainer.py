@@ -446,10 +446,12 @@ class SingleGPUTrainer:
 
     def _compute_log_prob(self, batch: DataProto) -> DataProto:
         """Compute log probs and entropy under the current policy."""
+        response_length = batch.batch["responses"].size(1)
         result = self.actor_model.compute_log_prob(
             input_ids=batch.batch["input_ids"],
             attention_mask=batch.batch["attention_mask"],
             position_ids=batch.batch.get("position_ids"),
+            response_length=response_length,
         )
         return DataProto.from_dict(
             tensors={
@@ -462,10 +464,12 @@ class SingleGPUTrainer:
         """Compute log probs under the frozen reference policy."""
         if self.ref_model is None:
             raise ValueError("ref_model is required for KL penalty")
+        response_length = batch.batch["responses"].size(1)
         result = self.ref_model.compute_log_prob(
             input_ids=batch.batch["input_ids"],
             attention_mask=batch.batch["attention_mask"],
             position_ids=batch.batch.get("position_ids"),
+            response_length=response_length,
         )
         return DataProto.from_dict(tensors={"ref_log_prob": result["old_log_probs"]})
 
@@ -574,6 +578,7 @@ class SingleGPUTrainer:
                 entropy_loss = agg_loss(loss_mat=entropys, loss_mask=response_masks, loss_agg_mode=loss_agg_mode)
                 metrics["actor/entropy_loss"] = entropy_loss.detach().item()
                 batch = batch.union(old_log_prob_result)
+                torch.cuda.empty_cache()
 
                 # Track rollout vs actor log prob drift
                 if "rollout_log_probs" in batch.batch.keys():
@@ -589,6 +594,7 @@ class SingleGPUTrainer:
                 with _timer("ref", timing_raw):
                     ref_result = self._compute_ref_log_prob(batch)
                     batch = batch.union(ref_result)
+                    torch.cuda.empty_cache()
 
             # 5. Compute values (PPO/GAE only)
             if self.use_critic:
@@ -623,6 +629,7 @@ class SingleGPUTrainer:
                     num_repeat=n,
                     norm_adv_by_std_in_grpo=norm_adv_by_std,
                 )
+                torch.cuda.empty_cache()
 
             # 7. Update critic (PPO only)
             if self.use_critic:
@@ -635,9 +642,11 @@ class SingleGPUTrainer:
             critic_warmup = cfg.trainer.get("critic_warmup", 0)
             if critic_warmup <= self.global_steps:
                 with _timer("update_actor", timing_raw):
-                    actor_metrics = self.actor_model.update_policy(batch)
+                    micro_batch_size = cfg.actor.get("ppo_micro_batch_size")
+                    actor_metrics = self.actor_model.update_policy(batch, micro_batch_size=micro_batch_size)
                     for k, v in actor_metrics.items():
                         metrics[f"actor/{k}"] = v if isinstance(v, float) else v.detach().item()
+                    torch.cuda.empty_cache()
 
             # 9. Weight sync is now done before generation in colocate mode
             # (see _generate_sequences)
