@@ -569,6 +569,10 @@ class SingleGPUTrainer:
 
             batch.batch["response_mask"] = compute_response_mask(batch)
 
+            # Move all batch tensors to GPU (DataLoader + vLLM outputs are on CPU)
+            device = next(self.actor_model.parameters()).device
+            batch = batch.to(device)
+
             # 2. Compute rewards
             with _timer("reward", timing_raw):
                 reward_tensor, reward_extra_infos_dict = self._compute_reward(batch)
@@ -588,9 +592,10 @@ class SingleGPUTrainer:
 
                 # Track rollout vs actor log prob drift
                 if "rollout_log_probs" in batch.batch.keys():
-                    rollout_lp = batch.batch["rollout_log_probs"]
+                    device = batch.batch["old_log_probs"].device
+                    rollout_lp = batch.batch["rollout_log_probs"].to(device)
                     actor_lp = batch.batch["old_log_probs"]
-                    resp_mask = batch.batch["response_mask"]
+                    resp_mask = batch.batch["response_mask"].to(device)
                     diff = torch.abs(torch.exp(rollout_lp) - torch.exp(actor_lp))
                     diff_masked = torch.masked_select(diff, resp_mask.bool())
                     metrics["training/rollout_probs_diff_mean"] = diff_masked.mean().item()
