@@ -447,11 +447,13 @@ class SingleGPUTrainer:
     def _compute_log_prob(self, batch: DataProto) -> DataProto:
         """Compute log probs and entropy under the current policy."""
         response_length = batch.batch["responses"].size(1)
+        micro_batch_size = self.config.actor.get("ppo_micro_batch_size")
         result = self.actor_model.compute_log_prob(
             input_ids=batch.batch["input_ids"],
             attention_mask=batch.batch["attention_mask"],
             position_ids=batch.batch.get("position_ids"),
             response_length=response_length,
+            micro_batch_size=micro_batch_size,
         )
         return DataProto.from_dict(
             tensors={
@@ -465,11 +467,13 @@ class SingleGPUTrainer:
         if self.ref_model is None:
             raise ValueError("ref_model is required for KL penalty")
         response_length = batch.batch["responses"].size(1)
+        micro_batch_size = self.config.actor.get("ppo_micro_batch_size")
         result = self.ref_model.compute_log_prob(
             input_ids=batch.batch["input_ids"],
             attention_mask=batch.batch["attention_mask"],
             position_ids=batch.batch.get("position_ids"),
             response_length=response_length,
+            micro_batch_size=micro_batch_size,
         )
         return DataProto.from_dict(tensors={"ref_log_prob": result["old_log_probs"]})
 

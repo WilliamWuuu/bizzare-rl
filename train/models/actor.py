@@ -100,12 +100,15 @@ class ActorModel:
         attention_mask: torch.Tensor,
         position_ids: Optional[torch.Tensor] = None,
         response_length: Optional[int] = None,
+        micro_batch_size: Optional[int] = None,
     ) -> Dict[str, torch.Tensor]:
         """Compute log probabilities and entropy for response tokens.
 
         Args:
             response_length: if provided, only compute logits for the last
                 response_length tokens (via logits_to_keep). Saves memory.
+            micro_batch_size: if provided, split the batch into chunks of this
+                size for the forward pass to reduce peak GPU memory.
         """
         device = next(self.model.parameters()).device
         input_ids = input_ids.to(device)
@@ -113,37 +116,60 @@ class ActorModel:
         if position_ids is not None:
             position_ids = position_ids.to(device)
 
+        B = input_ids.size(0)
         seq_len = input_ids.size(1)
         logits_to_keep = response_length if response_length is not None else seq_len
 
+        # Determine micro-batch size
+        if micro_batch_size is None or micro_batch_size >= B:
+            micro_batch_size = B
+        num_micro_batches = (B + micro_batch_size - 1) // micro_batch_size
+
         self.model.eval()
+        all_log_probs = []
+        all_entropy = []
+
         with torch.no_grad():
-            model_kwargs = {
-                "input_ids": input_ids,
-                "attention_mask": attention_mask,
-            }
-            if position_ids is not None:
-                model_kwargs["position_ids"] = position_ids
-            if self._supports_logits_to_keep:
-                model_kwargs["logits_to_keep"] = logits_to_keep + 1  # +1 for shift
+            for i in range(num_micro_batches):
+                start = i * micro_batch_size
+                end = min((i + 1) * micro_batch_size, B)
 
-            outputs = self.model(**model_kwargs)
-            logits = outputs.logits  # (B, logits_to_keep+1, V) or (B, seq_len, V)
+                mb_input_ids = input_ids[start:end]
+                mb_attention_mask = attention_mask[start:end]
+                mb_position_ids = position_ids[start:end] if position_ids is not None else None
 
-        # Shift for next-token prediction
-        shift_logits = logits[:, :-1, :]  # (B, N, V)
-        num_logits = shift_logits.shape[1]
-        shift_labels = input_ids[:, -num_logits:]
+                model_kwargs = {
+                    "input_ids": mb_input_ids,
+                    "attention_mask": mb_attention_mask,
+                }
+                if mb_position_ids is not None:
+                    model_kwargs["position_ids"] = mb_position_ids
+                if self._supports_logits_to_keep:
+                    model_kwargs["logits_to_keep"] = logits_to_keep + 1  # +1 for shift
 
-        # Memory-efficient log probs
-        token_log_probs = selective_log_softmax(shift_logits, shift_labels)
+                outputs = self.model(**model_kwargs)
+                logits = outputs.logits  # (mb_B, logits_to_keep+1, V) or (mb_B, seq_len, V)
 
-        # Memory-efficient entropy
-        entropy = compute_entropy_from_logits(shift_logits)
+                # Shift for next-token prediction
+                shift_logits = logits[:, :-1, :]  # (mb_B, N, V)
+                del logits
+
+                num_logits = shift_logits.shape[1]
+                shift_labels = mb_input_ids[:, -num_logits:]
+
+                # Memory-efficient log probs
+                token_log_probs = selective_log_softmax(shift_logits, shift_labels)
+                all_log_probs.append(token_log_probs.cpu())
+
+                # Memory-efficient entropy
+                entropy = compute_entropy_from_logits(shift_logits)
+                all_entropy.append(entropy.cpu())
+
+                del shift_logits, shift_labels, token_log_probs, entropy
 
         return {
-            "old_log_probs": token_log_probs,
-            "entropys": entropy,
+            "old_log_probs": torch.cat(all_log_probs, dim=0).to(device),
+            "entropys": torch.cat(all_entropy, dim=0).to(device),
         }
 
     def update_policy(self, batch, micro_batch_size: Optional[int] = None) -> Dict[str, torch.Tensor]:
