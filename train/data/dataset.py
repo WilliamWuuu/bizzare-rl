@@ -150,7 +150,7 @@ class RLHFDataset(Dataset):
             tok, pk, ml = self.tokenizer, self.prompt_key, self.max_prompt_length
             before = len(self.dataframe)
             self.dataframe = self.dataframe.filter(
-                lambda doc: len(tok.apply_chat_template(doc[pk], add_generation_prompt=True)) <= ml,
+                lambda doc: len(tok.apply_chat_template(doc[pk], add_generation_prompt=True, enable_thinking=False)) <= ml,
                 num_proc=self.num_workers,
                 desc=f"Filtering prompts > {ml} tokens",
             )
@@ -166,7 +166,7 @@ class RLHFDataset(Dataset):
         messages: list = row.pop(self.prompt_key)
 
         # tokenise via chat template
-        raw_prompt = self.tokenizer.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
+        raw_prompt = self.tokenizer.apply_chat_template(messages, add_generation_prompt=True, tokenize=False, enable_thinking=False)
         model_inputs = self.tokenizer(raw_prompt, return_tensors="pt", add_special_tokens=False)
         input_ids = model_inputs["input_ids"]
         attention_mask = model_inputs["attention_mask"]
