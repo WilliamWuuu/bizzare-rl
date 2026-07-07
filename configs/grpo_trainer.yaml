@@ -5,21 +5,21 @@
 # Data
 # ──────────────────────────────────────────────
 data:
-  tokenizer: null  # falls back to actor model path
-  train_files: data/MATH-500/test.parquet
-  val_files: data/AIME24/test.parquet
+  tokenizer: null  # UNUSED: main.py always uses actor.model.path for tokenizer
+  train_files: data/AIME24/test.parquet
+  val_files: data/AIME25/test.parquet
   prompt_key: prompt
   reward_fn_key: data_source
-  max_prompt_length: 4096
-  max_response_length: 32768
-  train_batch_size: 256
+  max_prompt_length: 1024
+  max_response_length: 4096
+  train_batch_size: 8
   val_batch_size: null
-  return_raw_input_ids: false
+  return_raw_input_ids: false  # UNUSED: feature not implemented in code
   return_raw_chat: false
   shuffle: true
   filter_overlong_prompts: false
   use_boxed_suffix_prompt: true
-  truncation: error
+  truncation: left
 
 # ──────────────────────────────────────────────
 # Actor (policy model + training)
@@ -27,14 +27,14 @@ data:
 actor:
   model:
     path: models/Qwen3-1.7B
-    override_config: {}
+    override_config: {}  # UNUSED: not passed to from_pretrained()
     enable_gradient_checkpointing: true
     trust_remote_code: false
     lora_rank: 0  # set > 0 to enable LoRA
     lora_alpha: 16
     target_modules: all-linear
-  ppo_mini_batch_size: 64
-  ppo_micro_batch_size: 4  # micro-batch for gradient accumulation; null = full batch
+  ppo_mini_batch_size: 64  # UNUSED: code uses ppo_micro_batch_size for gradient accumulation
+  ppo_micro_batch_size: 8  # micro-batch for gradient accumulation; null = full batch
   grad_clip: 1.0
   clip_ratio: 0.2
   clip_ratio_low: 0.2
@@ -44,53 +44,54 @@ actor:
   use_kl_loss: true  # true for GRPO
   kl_loss_coef: 0.001
   kl_loss_type: low_var_kl
-  ppo_epochs: 1
-  shuffle: false
+  ppo_epochs: 1  # UNUSED: no inner PPO epoch loop; trainer iterates total_epochs only
+  shuffle: false  # UNUSED: only data.shuffle is read by the DataLoader
   checkpoint:
-    contents: [model, optimizer, extra]
+    contents: [model, optimizer, extra]  # UNUSED: save_checkpoint() saves everything unconditionally
   optim:
     lr: 1e-6
-    lr_warmup_steps: -1  # negative → use ratio
+    weight_decay: 0.01
+    # LR scheduler params below — UNUSED: scheduler functions exist but are never called
+    lr_warmup_steps: -1
     lr_warmup_steps_ratio: 0.0
     min_lr_ratio: 0.0
     num_cycles: 0.5
-    warmup_style: constant  # constant | cosine
-    total_training_steps: -1  # overridden at runtime
-    weight_decay: 0.01
+    warmup_style: constant
+    total_training_steps: -1
 
 # ──────────────────────────────────────────────
 # Reference model (for KL)
 # ──────────────────────────────────────────────
 ref:
-  log_prob_micro_batch_size: null  # auto
+  log_prob_micro_batch_size: null  # null → falls back to actor.ppo_micro_batch_size
   model:
     path: ${actor.model.path}  # reuse same model as reference
-  use_torch_compile: false
+  use_torch_compile: false  # UNUSED: torch.compile not implemented
 
 # ──────────────────────────────────────────────
 # Rollout (generation via vLLM)
 # ──────────────────────────────────────────────
 rollout:
-  name: vllm
+  name: vllm  # UNUSED: descriptive only, not read by code
   temperature: 1.0
   top_k: -1
   top_p: 1.0
-  prompt_length: ${data.max_prompt_length}
+  prompt_length: ${data.max_prompt_length}  # UNUSED: code uses response_length only
   response_length: ${data.max_response_length}
   dtype: bfloat16
   gpu_memory_utilization: 0.3
-  ignore_eos: false
+  ignore_eos: false  # UNUSED: not wired to SamplingParams
   enforce_eager: true
-  free_cache_engine: true
+  free_cache_engine: true  # UNUSED: not a vLLM parameter
   load_format: auto
   tensor_model_parallel_size: 1
   max_num_batched_tokens: 4096
   max_model_len: null
   max_num_seqs: 256
   enable_chunked_prefill: true
-  disable_log_stats: true
+  disable_log_stats: true  # UNUSED: hardcoded True in VLLMRollout.__init__
   do_sample: true
-  n: 16  # > 1 for GRPO
+  n: 8  # > 1 for GRPO
   val_kwargs:
     top_k: -1
     top_p: 1.0
@@ -102,14 +103,14 @@ rollout:
 # Reward
 # ──────────────────────────────────────────────
 reward:
-  enable: false
-  model_path: null
-  micro_batch_size: null
-  max_length: null
+  enable: false  # UNUSED: RewardManager created unconditionally
+  model_path: null  # UNUSED: no reward model loading code exists
+  micro_batch_size: null  # UNUSED: reward scoring is per-sample, no batching
+  max_length: null  # UNUSED: not wired to RewardManager
 
 custom_reward_function:
-  path: null
-  name: compute_score
+  path: null  # UNUSED: not wired to RewardManager
+  name: compute_score  # UNUSED: not wired to RewardManager
 
 # ──────────────────────────────────────────────
 # Algorithm (GRPO / PPO)
@@ -132,14 +133,14 @@ algorithm:
 # ──────────────────────────────────────────────
 trainer:
   total_epochs: 10
-  total_training_steps: null
+  total_training_steps: null  # null → computed as len(dataloader) * total_epochs
   project_name: bizzare-rl
-  experiment_name: grpo
+  experiment_name: grpo_aime24
   logger: [console, swanlab]
   swanlab_api_key: I49ZL28nfaz8pkcxz65YD
-  log_val_generations: 0
-  save_freq: -1  # -1 to disable periodic saving
-  test_freq: -1
+  log_val_generations: 0  # UNUSED: no code reads this value
+  save_freq: 5  # -1 to disable periodic saving
+  test_freq: 3
   resume_mode: auto  # auto | disable | resume_path
   resume_from_path: null
   val_before_train: true
