@@ -16,7 +16,8 @@ def main(config: DictConfig):
     from train.trainer import SingleGPUTrainer
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    cfg_device = config.trainer.get("device", "cuda")
+    device = torch.device(cfg_device if torch.cuda.is_available() or cfg_device == "cpu" else "cpu")
 
     # Load tokenizer and model
     tokenizer = AutoTokenizer.from_pretrained(config.actor.model.path, trust_remote_code=True)
@@ -53,6 +54,7 @@ def main(config: DictConfig):
         entropy_coeff=config.actor.entropy_coeff,
         use_kl_loss=config.actor.use_kl_loss,
         kl_loss_coef=config.actor.kl_loss_coef,
+        kl_loss_type=config.actor.get("kl_loss_type", "kl"),
         loss_agg_mode=config.actor.loss_agg_mode,
     )
 
@@ -75,21 +77,36 @@ def main(config: DictConfig):
         model_path=config.actor.model.path,
         tensor_parallel_size=config.rollout.get("tensor_model_parallel_size", 1),
         gpu_memory_utilization=config.rollout.get("gpu_memory_utilization", 0.3),
+        max_model_len=config.rollout.get("max_model_len", None),
+        dtype=config.rollout.get("dtype", "auto"),
+        enforce_eager=config.rollout.get("enforce_eager", True),
+        max_num_batched_tokens=config.rollout.get("max_num_batched_tokens", 8192),
+        load_format=config.rollout.get("load_format", "dummy"),
         enable_sleep_mode=True,
+        max_num_seqs=config.rollout.get("max_num_seqs", 256),
+        enable_chunked_prefill=config.rollout.get("enable_chunked_prefill", True),
     )
 
     # Create datasets
     train_dataset = RLHFDataset(
         data_files=config.data.train_files,
         tokenizer=tokenizer,
+        prompt_key=config.data.get("prompt_key", "prompt"),
         max_prompt_length=config.data.max_prompt_length,
+        truncation=config.data.get("truncation", "error"),
+        filter_overlong_prompts=config.data.get("filter_overlong_prompts", True),
         use_boxed_suffix_prompt=config.data.get("use_boxed_suffix_prompt", False),
+        return_raw_chat=config.data.get("return_raw_chat", False),
     )
     val_dataset = RLHFDataset(
         data_files=config.data.val_files,
         tokenizer=tokenizer,
+        prompt_key=config.data.get("prompt_key", "prompt"),
         max_prompt_length=config.data.max_prompt_length,
+        truncation=config.data.get("truncation", "error"),
+        filter_overlong_prompts=config.data.get("filter_overlong_prompts", True),
         use_boxed_suffix_prompt=config.data.get("use_boxed_suffix_prompt", False),
+        return_raw_chat=config.data.get("return_raw_chat", False),
     )
 
     # Create reward function

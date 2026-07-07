@@ -80,6 +80,7 @@ class ActorModel:
         entropy_coeff: float = 0.0,
         use_kl_loss: bool = False,
         kl_loss_coef: float = 0.0,
+        kl_loss_type: str = "kl",
         loss_agg_mode: str = "token-mean",
     ):
         self.model = model
@@ -91,6 +92,7 @@ class ActorModel:
         self.entropy_coeff = entropy_coeff
         self.use_kl_loss = use_kl_loss
         self.kl_loss_coef = kl_loss_coef
+        self.kl_loss_type = kl_loss_type
         self.loss_agg_mode = loss_agg_mode
         self._supports_logits_to_keep = _supports_logits_to_keep(model)
 
@@ -258,7 +260,7 @@ class ActorModel:
             if self.use_kl_loss and "ref_log_prob" in batch.batch:
                 from train.algorithms.core_algos import kl_penalty
                 ref_log_prob = batch.batch["ref_log_prob"][start:end].to(device)
-                kl = kl_penalty(mb_old_log_probs, ref_log_prob, kl_penalty_type="kl")
+                kl = kl_penalty(mb_old_log_probs, ref_log_prob, kl_penalty_type=self.kl_loss_type)
                 kl_loss = agg_loss(loss_mat=kl, loss_mask=mb_response_mask, loss_agg_mode=self.loss_agg_mode)
                 pg_loss = pg_loss + self.kl_loss_coef * kl_loss
 
