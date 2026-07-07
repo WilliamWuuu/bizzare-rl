@@ -436,8 +436,16 @@ class SingleGPUTrainer:
             "top_k": self.config.rollout.top_k,
             "top_p": self.config.rollout.top_p,
             "n": n,
+            "response_length": self.config.rollout.response_length,
         }
-        output = self.rollout_engine.generate(gen_batch, n=n)
+        output = self.rollout_engine.generate(
+            gen_batch,
+            n=n,
+            temperature=self.config.rollout.get("temperature", 1.0),
+            top_k=self.config.rollout.get("top_k", -1),
+            top_p=self.config.rollout.get("top_p", 1.0),
+            do_sample=self.config.rollout.get("do_sample", True),
+        )
         return output
 
     # ------------------------------------------------------------------
@@ -467,7 +475,7 @@ class SingleGPUTrainer:
         if self.ref_model is None:
             raise ValueError("ref_model is required for KL penalty")
         response_length = batch.batch["responses"].size(1)
-        micro_batch_size = self.config.actor.get("ppo_micro_batch_size")
+        micro_batch_size = self.config.ref.get("log_prob_micro_batch_size") or self.config.actor.get("ppo_micro_batch_size")
         result = self.ref_model.compute_log_prob(
             input_ids=batch.batch["input_ids"],
             attention_mask=batch.batch["attention_mask"],
@@ -754,9 +762,10 @@ class SingleGPUTrainer:
             os.makedirs(critic_path, exist_ok=True)
             torch.save(self.critic_model.state_dict(), os.path.join(critic_path, "model.pt"))
 
-        # Save dataloader state for resume
+        # Save dataloader state for resume (if supported)
         dataloader_path = os.path.join(path, "data.pt")
-        torch.save(self.train_dataloader.state_dict(), dataloader_path)
+        if hasattr(self.train_dataloader, 'state_dict'):
+            torch.save(self.train_dataloader.state_dict(), dataloader_path)
 
         # Save step tracker
         with open(os.path.join(path, "global_step.txt"), "w") as f:
@@ -784,7 +793,7 @@ class SingleGPUTrainer:
             print(f"Resumed at global step {self.global_steps}")
 
         data_path = os.path.join(path, "data.pt")
-        if os.path.exists(data_path):
+        if os.path.exists(data_path) and hasattr(self.train_dataloader, 'load_state_dict'):
             self.train_dataloader.load_state_dict(torch.load(data_path, weights_only=False))
 
     def _maybe_resume(self):
