@@ -24,6 +24,7 @@ def default_compute_score(
         The computed score as a float, or a dict with score details.
     """
     if data_source in [
+        "MATH",
         "lighteval/MATH",
         "DigitalLearningGmbH/MATH-lighteval",
         "AIME24",

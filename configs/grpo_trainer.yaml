@@ -6,8 +6,18 @@
 # ──────────────────────────────────────────────
 data:
   tokenizer: null  # UNUSED: main.py always uses actor.model.path for tokenizer
-  train_files: data/AIME24/test.parquet
-  val_files: data/AIME25/test.parquet
+  # Multi-dataset mode: list of {path, weight} for weighted sampling
+  datasets:
+    - path: data/MATH/train.parquet
+      weight: 0.5
+    - path: data/AMC23/train.parquet
+      weight: 0.4
+    - path: data/AIME24/train.parquet
+      weight: 0.1
+  val_datasets:
+    - path: data/MATH/val.parquet
+    - path: data/AMC23/val.parquet
+    - path: data/AIME24/val.parquet
   prompt_key: prompt
   reward_fn_key: data_source
   max_prompt_length: 1024

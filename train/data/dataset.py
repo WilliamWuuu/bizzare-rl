@@ -83,6 +83,40 @@ def collate_fn(data_list: List[Dict]) -> Dict:
 # RLHFDataset
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# WeightedConcatDataset
+# ---------------------------------------------------------------------------
+
+class WeightedConcatDataset(Dataset):
+    """按比例采样的多数据集包装器。
+
+    维护索引映射表，根据权重计算每个 epoch 各子数据集的采样数量，
+    不做数据复制。DataLoader 的 shuffle 会打乱迭代顺序。
+    """
+
+    def __init__(self, datasets: List[Dataset], weights: List[float]):
+        assert len(datasets) == len(weights)
+        assert abs(sum(weights) - 1.0) < 1e-6, f"Weights must sum to 1.0, got {sum(weights)}"
+        self.datasets = datasets
+        self.weights = weights
+        self._build_index_map()
+
+    def _build_index_map(self):
+        target_len = max(len(d) for d in self.datasets)
+        self.index_map: List[tuple] = []  # (dataset_idx, sample_idx)
+        for i, (ds, w) in enumerate(zip(self.datasets, self.weights)):
+            n = int(round(target_len * w))
+            indices = [j % len(ds) for j in range(n)]
+            self.index_map.extend([(i, idx) for idx in indices])
+
+    def __len__(self):
+        return len(self.index_map)
+
+    def __getitem__(self, idx):
+        ds_idx, sample_idx = self.index_map[idx]
+        return self.datasets[ds_idx][sample_idx]
+
+
 class RLHFDataset(Dataset):
     """Load RLHF prompts from Parquet files and tokenise them.
 

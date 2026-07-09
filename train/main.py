@@ -9,7 +9,7 @@ from omegaconf import DictConfig
 @hydra.main(config_path="../configs", config_name="grpo_trainer", version_base=None)
 def main(config: DictConfig):
     import torch
-    from train.data.dataset import RLHFDataset
+    from train.data.dataset import RLHFDataset, WeightedConcatDataset
     from train.models.actor import ActorModel
     from train.rewards.manager import RewardManager
     from train.rollout.vllm_rollout import VLLMRollout
@@ -88,8 +88,7 @@ def main(config: DictConfig):
     )
 
     # Create datasets
-    train_dataset = RLHFDataset(
-        data_files=config.data.train_files,
+    ds_kwargs = dict(
         tokenizer=tokenizer,
         prompt_key=config.data.get("prompt_key", "prompt"),
         max_prompt_length=config.data.max_prompt_length,
@@ -98,16 +97,27 @@ def main(config: DictConfig):
         use_boxed_suffix_prompt=config.data.get("use_boxed_suffix_prompt", False),
         return_raw_chat=config.data.get("return_raw_chat", False),
     )
-    val_dataset = RLHFDataset(
-        data_files=config.data.val_files,
-        tokenizer=tokenizer,
-        prompt_key=config.data.get("prompt_key", "prompt"),
-        max_prompt_length=config.data.max_prompt_length,
-        truncation=config.data.get("truncation", "error"),
-        filter_overlong_prompts=config.data.get("filter_overlong_prompts", True),
-        use_boxed_suffix_prompt=config.data.get("use_boxed_suffix_prompt", False),
-        return_raw_chat=config.data.get("return_raw_chat", False),
-    )
+
+    if "datasets" in config.data:
+        # Multi-dataset mode with weighted sampling
+        datasets_cfg = config.data.datasets
+        sub_datasets = [RLHFDataset(data_files=entry.path, **ds_kwargs) for entry in datasets_cfg]
+        weights = [float(entry.weight) for entry in datasets_cfg]
+        train_dataset = WeightedConcatDataset(sub_datasets, weights)
+        print(f"Multi-dataset mode: {len(datasets_cfg)} sources, weights={weights}")
+        for entry, ds in zip(datasets_cfg, sub_datasets):
+            print(f"  {entry.path}: {len(ds)} samples")
+        print(f"  Weighted total: {len(train_dataset)} samples")
+
+        if "val_datasets" in config.data:
+            val_files = [entry.path for entry in config.data.val_datasets]
+            val_dataset = RLHFDataset(data_files=val_files, **ds_kwargs)
+        else:
+            val_dataset = None
+    else:
+        # Legacy single-dataset mode
+        train_dataset = RLHFDataset(data_files=config.data.train_files, **ds_kwargs)
+        val_dataset = RLHFDataset(data_files=config.data.val_files, **ds_kwargs)
 
     # Create reward function
     reward_fn = RewardManager(
@@ -125,6 +135,7 @@ def main(config: DictConfig):
         tokenizer=tokenizer,
         train_dataset=train_dataset,
         val_dataset=val_dataset,
+        val_reward_fn=reward_fn,
     )
 
     # Train

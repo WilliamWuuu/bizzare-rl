@@ -1,5 +1,5 @@
 from .protocol import DataProto, DataProtoItem, pad_dataproto_to_divisor, unpad_dataproto
-from .dataset import RLHFDataset, collate_fn
+from .dataset import RLHFDataset, WeightedConcatDataset, collate_fn
 
 __all__ = [
     "DataProto",
@@ -7,5 +7,6 @@ __all__ = [
     "pad_dataproto_to_divisor",
     "unpad_dataproto",
     "RLHFDataset",
+    "WeightedConcatDataset",
     "collate_fn",
 ]
