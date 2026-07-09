@@ -1,16 +1,29 @@
-"""Experiment tracking with SwanLab (and optional wandb)."""
+"""Experiment tracking with SwanLab (and optional wandb) and Rich console output."""
 
 import os
+from collections import defaultdict
 from typing import Dict, List, Optional
 
 
+def _group_metrics_by_category(data: Dict) -> Dict[str, Dict[str, float]]:
+    """Group metrics by their top-level category (e.g., 'actor/', 'critic/')."""
+    grouped = defaultdict(dict)
+    for key, value in data.items():
+        if "/" in key:
+            category, metric = key.split("/", 1)
+            grouped[category][metric] = value
+        else:
+            grouped["other"][key] = value
+    return dict(grouped)
+
+
 class Tracking:
-    """Unified tracking interface supporting SwanLab and console logging.
+    """Unified tracking interface supporting SwanLab, Rich console, and plain console logging.
 
     Args:
         project_name: Project name for the experiment.
         experiment_name: Experiment name.
-        default_backend: List of backend names, e.g. ["console", "swanlab"].
+        default_backend: List of backend names, e.g. ["console", "swanlab", "rich"].
         config: Full config dict to log.
     """
 
@@ -29,6 +42,7 @@ class Tracking:
         self.api_key = api_key
         self._swanlab_run = None
         self._wandb_run = None
+        self._rich_console = None
 
         self._init_backends()
 
@@ -38,6 +52,8 @@ class Tracking:
                 self._init_swanlab()
             elif backend == "wandb":
                 self._init_wandb()
+            elif backend == "rich":
+                self._init_rich()
             elif backend == "console":
                 pass  # always available
             else:
@@ -77,6 +93,44 @@ class Tracking:
             print(f"[Tracking] wandb init failed: {e}")
             self._wandb_run = None
 
+    def _init_rich(self):
+        try:
+            from rich.console import Console
+            self._rich_console = Console()
+            print("[Tracking] Rich console initialized")
+        except ImportError:
+            print("[Tracking] Rich not installed, falling back to plain console")
+            self._rich_console = None
+
+    def _log_to_rich(self, data: Dict, step: int):
+        """Log metrics using Rich console with grouped tables."""
+        if self._rich_console is None:
+            return
+
+        from rich.table import Table
+        from rich.panel import Panel
+        from rich.columns import Columns
+
+        grouped = _group_metrics_by_category(data)
+        tables = []
+
+        for category, metrics in grouped.items():
+            table = Table(title=f"[bold]{category}[/bold]", show_header=True, header_style="bold cyan")
+            table.add_column("Metric", style="dim")
+            table.add_column("Value", justify="right")
+
+            for metric_name, value in metrics.items():
+                if isinstance(value, float):
+                    table.add_row(metric_name, f"{value:.4f}")
+                else:
+                    table.add_row(metric_name, str(value))
+
+            tables.append(table)
+
+        if tables:
+            self._rich_console.print(f"\n[bold green]Step {step}[/bold green]")
+            self._rich_console.print(Columns(tables))
+
     def log(self, data: Dict, step: int):
         """Log metrics to all active backends."""
         if "swanlab" in self.backends and self._swanlab_run is not None:
@@ -95,11 +149,14 @@ class Tracking:
             except Exception as e:
                 print(f"[Tracking] wandb log error: {e}")
 
+        if "rich" in self.backends:
+            self._log_to_rich(data, step)
+
         if "console" in self.backends:
             if step % 10 == 0:
                 key_items = {
                     k: v for k, v in data.items()
-                    if k.startswith(("actor/", "critic/", "advantages/", "val/"))
+                    if k.startswith(("actor/", "critic/", "advantages/", "val/", "completions/", "rewards/", "perf/"))
                 }
                 if key_items:
                     from pprint import pprint

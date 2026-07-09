@@ -209,6 +209,45 @@ def compute_data_metrics(batch: DataProto, use_critic: bool = False):
     }
     if returns is not None:
         metrics["returns/mean"] = masked_mean(returns, response_mask, axis=-1).mean().item()
+
+    # Completion length statistics
+    responses = batch.batch["responses"]
+    response_lengths = response_mask.sum(-1).float()
+    metrics["completions/mean_length"] = response_lengths.mean().item()
+    metrics["completions/min_length"] = response_lengths.min().item()
+    metrics["completions/max_length"] = response_lengths.max().item()
+
+    # Response clipping ratio (responses hitting max length)
+    max_response_length = responses.size(1)
+    clipped = (response_lengths >= max_response_length).float()
+    metrics["completions/clipped_ratio"] = clipped.mean().item()
+
+    # Aggregate reward metrics
+    total_rewards = token_level_scores.sum(-1)
+    metrics["reward"] = total_rewards.mean().item()
+    metrics["reward_std"] = total_rewards.std().item()
+
+    # Per-reward-function metrics (skip non-numeric arrays like reward_model dicts)
+    for key, val in batch.non_tensor_batch.items():
+        if key.startswith("reward_") and isinstance(val, np.ndarray) and np.issubdtype(val.dtype, np.number):
+            func_name = key[len("reward_"):]
+            metrics[f"rewards/{func_name}/mean"] = val.mean().item()
+            metrics[f"rewards/{func_name}/std"] = val.std().item()
+
+    # Fraction of groups with zero std
+    if "uid" in batch.non_tensor_batch:
+        uids = batch.non_tensor_batch["uid"]
+        unique_uids = np.unique(uids)
+        zero_std_count = 0
+        for uid in unique_uids:
+            mask = uids == uid
+            group_rewards = total_rewards[mask]
+            if group_rewards.std().item() == 0:
+                zero_std_count += 1
+        metrics["frac_reward_zero_std"] = zero_std_count / len(unique_uids) if len(unique_uids) > 0 else 0.0
+    else:
+        metrics["frac_reward_zero_std"] = 0.0
+
     return metrics
 
 
@@ -674,7 +713,15 @@ class SingleGPUTrainer:
         metrics.update(compute_data_metrics(batch=batch, use_critic=self.use_critic))
         metrics["training/global_step"] = self.global_steps
         for k, v in timing_raw.items():
-            metrics[f"timing/{k}"] = v
+            metrics[f"timing_s/{k}"] = v
+
+        # Compute throughput metrics
+        total_tokens = batch.batch["input_ids"].numel()
+        step_time = timing_raw.get("step", 0)
+        if step_time > 0:
+            metrics["perf/total_num_tokens"] = total_tokens
+            metrics["perf/time_per_step"] = step_time
+            metrics["perf/throughput"] = total_tokens / step_time
 
         return metrics
 
@@ -689,6 +736,11 @@ class SingleGPUTrainer:
 
         sample_inputs, sample_outputs, sample_scores = [], [], []
         reward_extra_infos_dict: dict[str, list] = defaultdict(list)
+
+        # Wake up vLLM weights for validation generation
+        if hasattr(self.rollout_engine, 'enable_sleep_mode') and self.rollout_engine.enable_sleep_mode:
+            self.rollout_engine.wake_up()
+            self.rollout_engine.update_weights(self.actor_model.state_dict())
 
         for test_data in self.val_dataloader:
             test_batch = DataProto.from_single_dict(test_data)
@@ -725,7 +777,15 @@ class SingleGPUTrainer:
             sample_outputs.extend(output_texts)
 
             test_batch = test_batch.union(test_output)
-            result = self.val_reward_fn(test_batch, return_dict=True)
+            result = self.val_reward_fn(
+                prompts=test_batch.batch["prompts"],
+                responses=test_batch.batch["responses"],
+                attention_mask=test_batch.batch["attention_mask"],
+                ground_truths=test_batch.non_tensor_batch.get("ground_truth", []),
+                data_sources=test_batch.non_tensor_batch.get("data_source", []),
+                extra_infos=test_batch.non_tensor_batch.get("extra_info", None),
+                return_dict=True,
+            )
             reward_tensor = result["reward_tensor"]
             scores = reward_tensor.sum(-1).cpu().tolist()
             sample_scores.extend(scores)

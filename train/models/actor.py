@@ -275,9 +275,15 @@ class ActorModel:
             agg_metrics["pg_clipfrac_lower"] += pg_clipfrac_lower.item() / num_micro_batches
 
         # Gradient clipping + optimizer step
+        grad_norm = 0.0
         if self.grad_clip > 0:
-            torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
+            grad_norm = torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip).item()
         self.optimizer.step()
+
+        # Add gradient norm and learning rate to metrics
+        agg_metrics["grad_norm"] = grad_norm
+        if self.optimizer.param_groups:
+            agg_metrics["lr"] = self.optimizer.param_groups[0]["lr"]
 
         return agg_metrics
 

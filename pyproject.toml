@@ -21,6 +21,7 @@ dependencies = [
     "codetiming",
     "tqdm>=4.66.0",
     "flash-attn",
+    "rich>=13.0.0",
 ]
 
 [project.optional-dependencies]
