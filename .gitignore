@@ -3,6 +3,9 @@ ckpts
 evals_bak
 justrl_eval_outputs/
 
+# MiMoCode tool
+.mimocode/
+
 # Patterns from train/.gitignore
 **/*.pt
 **/checkpoints
